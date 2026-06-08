@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Perpustakaan eBook - Zar</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 20px; }
+  .container { max-width: 800px; margin: 0 auto; }
+  h1 { text-align: center; color: #38bdf8; }
+  .upload-box { border: 2px dashed #38bdf8; padding: 30px; text-align: center; border-radius: 12px; margin: 20px 0; cursor: pointer; }
+  .upload-box:hover { background: #1e293b; }
+  input[type=file] { display: none; }
+  .book-list { display: grid; gap: 12px; margin-top: 20px; }
+  .book { background: #1e293b; padding: 15px; border-radius: 8px; display: flex; justify-content: space-between; align-items: center; }
+  .book button { background: #ef4444; border: none; color: white; padding: 6px 12px; border-radius: 6px; cursor: pointer; }
+  .book a { color: #38bdf8; text-decoration: none; font-weight: 600; }
+  .empty { text-align: center; opacity: 0.6; margin-top: 40px; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>📚 Perpustakaan eBook</h1>
+  
+  <label class="upload-box" for="fileInput">
+    <strong>Klik atau drop PDF di sini</strong><br>
+    <small>Maks 50MB per file. Disimpan di browser kamu aja</small>
+  </label>
+  <input type="file" id="fileInput" accept=".pdf" multiple>
+
+  <div id="bookList" class="book-list"></div>
+  <div id="emptyMsg" class="empty">Belum ada eBook. Upload dulu Zar 👆</div>
+</div>
+
+<script>
+const fileInput = document.getElementById('fileInput');
+const bookList = document.getElementById('bookList');
+const emptyMsg = document.getElementById('emptyMsg');
+const DB_NAME = 'ebookDB';
+const STORE_NAME = 'books';
+
+// Buka IndexedDB buat simpan file besar
+function openDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = e => e.target.result.createObjectStore(STORE_NAME, { keyPath: 'id' });
+    req.onsuccess = e => resolve(e.target.result);
+    req.onerror = e => reject(e.target.error);
+  });
+}
+
+async function addBook(file) {
+  const db = await openDB();
+  const id = Date.now().toString();
+  const book = { id, name: file.name, size: file.size, data: file, added: new Date().toLocaleString('id-ID') };
+  
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    tx.objectStore(STORE_NAME).add(book);
+    tx.oncomplete = () => { renderBooks(); resolve(); };
+    tx.onerror = e => reject(e.target.error);
+  });
+}
+
+async function deleteBook(id) {
+  const db = await openDB();
+  const tx = db.transaction(STORE_NAME, 'readwrite');
+  tx.objectStore(STORE_NAME).delete(id);
+  tx.oncomplete = renderBooks;
+}
+
+async function renderBooks() {
+  const db = await openDB();
+  const tx = db.transaction(STORE_NAME, 'readonly');
+  const req = tx.objectStore(STORE_NAME).getAll();
+  
+  req.onsuccess = () => {
+    const books = req.result;
+    bookList.innerHTML = '';
+    emptyMsg.style.display = books.length ? 'none' : 'block';
+    
+    books.forEach(book => {
+      const url = URL.createObjectURL(book.data);
+      const div = document.createElement('div');
+      div.className = 'book';
+      div.innerHTML = `
+        <div>
+          <a href="${url}" target="_blank">${book.name}</a><br>
+          <small>${(book.size/1024/1024).toFixed(2)} MB • ${book.added}</small>
+        </div>
+        <button onclick="deleteBook('${book.id}')">Hapus</button>
+      `;
+      bookList.appendChild(div);
+    });
+  };
+}
+
+// Upload via input
+fileInput.onchange = e => {
+  [...e.target.files].forEach(f => {
+    if (f.type !== 'application/pdf') return alert('Cuma PDF ya Zar');
+    if (f.size > 50*1024*1024) return alert('File kegedean, maks 50MB');
+    addBook(f);
+  });
+  fileInput.value = '';
+};
+
+// Drag & drop
+const uploadBox = document.querySelector('.upload-box');
+uploadBox.ondragover = e => { e.preventDefault(); uploadBox.style.background = '#1e293b'; };
+uploadBox.ondragleave = () => uploadBox.style.background = '';
+uploadBox.ondrop = e => {
+  e.preventDefault();
+  uploadBox.style.background = '';
+  [...e.dataTransfer.files].forEach(f => addBook(f));
+};
+
+renderBooks();
+</script>
+</body>
+</html>
